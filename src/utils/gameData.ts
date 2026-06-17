@@ -154,6 +154,7 @@ export function getUpgradeOptions(currentWeapons: WeaponState[]): UpgradeOption[
     const meta = WEAPON_METADATA_MAP[id];
 
     if (!existing) {
+      // テストプレイ中のため、お供(犬、猿、キジ)の出現率制限を解除（お供の排出確率100%）
       // Available to purchase (Level 1)
       const isRare = Math.random() < 0.05;
       options.push({
@@ -169,6 +170,7 @@ export function getUpgradeOptions(currentWeapons: WeaponState[]): UpgradeOption[
         isRare: isRare
       });
     } else if (existing.level < 5) {
+      // テストプレイ中のため、お供(犬、猿、キジ)の出現率制限を解除
       // Available to upgrade (Level + 1)
       const nextLevel = existing.level + 1;
       const isRare = Math.random() < 0.05;
@@ -187,7 +189,23 @@ export function getUpgradeOptions(currentWeapons: WeaponState[]): UpgradeOption[
     }
   });
 
-  // Shuffle and pick 3-4 random options
-  const shuffled = options.sort(() => 0.5 - Math.random());
-  return shuffled.slice(0, 3);
+  // テストプレイ用：犬、猿、キジを最優先で出現させる（出現率100%）
+  const prioritized = options.filter(
+    (opt) =>
+      opt.id === WeaponId.SHIBA_INU ||
+      opt.id === WeaponId.MONKEY ||
+      opt.id === WeaponId.PHEASANT
+  );
+  const others = options.filter(
+    (opt) =>
+      opt.id !== WeaponId.SHIBA_INU &&
+      opt.id !== WeaponId.MONKEY &&
+      opt.id !== WeaponId.PHEASANT
+  );
+
+  const shuffledPri = prioritized.sort(() => 0.5 - Math.random());
+  const shuffledOthers = others.sort(() => 0.5 - Math.random());
+
+  const combined = [...shuffledPri, ...shuffledOthers];
+  return combined.slice(0, 3);
 }

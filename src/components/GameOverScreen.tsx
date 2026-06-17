@@ -4,7 +4,7 @@
  */
 
 import React from "react";
-import { RotateCcw, Swords, Calendar, Award, Coins, Heart } from "lucide-react";
+import { RotateCcw, Swords, Calendar, Award, Coins, Sparkles } from "lucide-react";
 
 interface GameOverScreenProps {
   kills: number;
@@ -13,6 +13,7 @@ interface GameOverScreenProps {
   isVictory: boolean;
   level: number;
   onRestart: () => void;
+  onStartBonusStage: () => void;
 }
 
 export default function GameOverScreen({
@@ -22,6 +23,7 @@ export default function GameOverScreen({
   isVictory,
   level,
   onRestart,
+  onStartBonusStage,
 }: GameOverScreenProps) {
   return (
     <div
@@ -104,15 +106,26 @@ export default function GameOverScreen({
         )}
       </div>
 
-      {/* Retry key action */}
-      <button
-        id="restart_game_btn"
-        onClick={onRestart}
-        className="flex items-center justify-center gap-2 px-10 py-3.5 w-full sm:w-auto bg-transparent border-2 border-[#d4af37] text-[#d4af37] hover:bg-[#d4af37] hover:text-black rounded-xl text-base font-serif italic font-bold uppercase transition-all tracking-widest cursor-pointer shadow-lg whitespace-nowrap"
-      >
-        <RotateCcw className="w-4 h-4 shrink-0 animate-spin-slow" />
-        {isVictory ? "CONQUER ONCE MORE" : "BATTLE AGAIN"}
-      </button>
+      {/* Retry and Bonus Action Buttons */}
+      <div className="flex flex-col sm:flex-row items-center justify-center gap-4 w-full max-w-md z-10">
+        <button
+          id="start_bonus_btn"
+          onClick={onStartBonusStage}
+          className="flex items-center justify-center gap-2 px-6 py-3.5 w-full bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 text-black hover:brightness-110 rounded-xl text-sm font-serif italic font-bold uppercase transition-all tracking-widest cursor-pointer shadow-[0_0_20px_rgba(251,191,36,0.61)] border-2 border-yellow-300 animate-pulse whitespace-nowrap"
+        >
+          <Sparkles className="w-4 h-4 shrink-0" />
+          ボーナスステージへ突入！
+        </button>
+
+        <button
+          id="restart_game_btn"
+          onClick={onRestart}
+          className="flex items-center justify-center gap-2 px-6 py-3.5 w-full bg-[#111] border-2 border-[#d4af37]/60 text-[#d4af37] hover:bg-[#d4af37] hover:text-black rounded-xl text-sm font-serif italic font-bold uppercase transition-all tracking-widest cursor-pointer whitespace-nowrap"
+        >
+          <RotateCcw className="w-4 h-4 shrink-0" />
+          {isVictory ? "もう一度最初から" : "最初から再挑戦"}
+        </button>
+      </div>
     </div>
   );
 }

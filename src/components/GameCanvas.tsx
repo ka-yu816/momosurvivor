@@ -19,6 +19,16 @@ const PALETTE_MOMOTARO = {
   "g": "#fbbf24", // Glimmering gold obi sashes
 };
 
+const PALETTE_MOMOTARO_AWAKEN = {
+  "d": "#b45309", // 明るい茶髪・黄金に馴染む髪
+  "s": "#ffedd5", // 美しい肌
+  "h": "#fef08a", // 黄金のハチマキ
+  "p": "#ef4444", // 鮮烈な赤のマーク
+  "b": "#fbbf24", // 燦然と輝く黄金の羽織
+  "w": "#fef08a", // 黄金のタスキ
+  "g": "#d97706", // 黄金の帯
+};
+
 const PALETTE_SHIBA = {
   "o": "#d97706", // Shiba Orange-gold
   "w": "#ffffff", // White fur
@@ -81,6 +91,13 @@ const PALETTE_BOSS_URA = {
   "g": "#ea580c", // Volcano shoulder pads
   "p": "#a78bfa", // Purple demonic aura lines
   "w": "#ffffff", // Fangs
+};
+
+const PALETTE_GOLD_ONI = {
+  "r": "#fbbf24", // Golden body skin
+  "y": "#fef08a", // Bright yellow horns / eyes
+  "b": "#d97706", // Solid amber hair / waist-cloth
+  "w": "#ffffff", // White fangs
 };
 
 const PALETTE_XP_DANGO = {
@@ -362,6 +379,7 @@ interface GameCanvasProps {
   onOpenChest: (coinsAdded: number, bonusItem?: { type: string; name: string; description: string }) => void;
   onGameOver: (stats: { kills: number; coins: number; time: string; isVictory: boolean; level: number }) => void;
   isPaused: boolean;
+  isAwakened?: boolean;
   activeWeapons: WeaponState[];
   onAddCoin: (amount: number) => void;
   onStateChange: (state: GameState) => void;
@@ -379,12 +397,15 @@ interface GameCanvasProps {
 
 export interface GameCanvasHandle {
   restartGame: () => void;
+  startBonusStage: () => void;
   applyUpgrade: (weaponId: WeaponId) => void;
   claimBonusReward: (coins: number, bonusItem?: { type: string; name: string; description: string }) => void;
+  addXp: (amount: number) => void;
+  healPlayer: (percent: number) => void;
 }
 
 export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
-  ({ onLevelUp, onOpenChest, onGameOver, isPaused, activeWeapons, onAddCoin, onStateChange, onStatsUpdate }, ref) => {
+  ({ onLevelUp, onOpenChest, onGameOver, isPaused, isAwakened = false, activeWeapons, onAddCoin, onStateChange, onStatsUpdate }, ref) => {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const requestRef = useRef<number | null>(null);
 
@@ -394,6 +415,9 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
     // Gameplay parameters stored in refs for the hot loop (to prevent stale react state inside requestAnimationFrame)
     const stateRef = useRef<{
       gameTime: number; // in-game time in milliseconds
+      hasTakenDamage: boolean; // tracks if any damage was taken
+      bonusStageActive: boolean; // remains true during special stage
+      bonusStageTimer: number; // 3-minute remaining countdown in milliseconds
       player: {
         x: number;
         y: number;
@@ -430,6 +454,9 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
       totalActiveWeapons: WeaponState[];
     }>({
       gameTime: 0,
+      hasTakenDamage: false,
+      bonusStageActive: false,
+      bonusStageTimer: 180000,
       player: {
         x: 400,
         y: 300,
@@ -520,6 +547,9 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
         lastAnnouncedMinuteRef.current = 0;
         stateRef.current = {
           gameTime: 0,
+          hasTakenDamage: false,
+          bonusStageActive: false,
+          bonusStageTimer: 180000,
           player: {
             x: dimensions.width / 2,
             y: dimensions.height / 2,
@@ -581,6 +611,52 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
         audio.playLevelUp();
         audio.startBGM();
       },
+      startBonusStage: () => {
+        lastAnnouncedMinuteRef.current = 0;
+        const game = stateRef.current;
+
+        // 既存の状態を維持しつつ、ボーナスステージ仕様に切り替える
+        game.gameTime = 0;
+        game.hasTakenDamage = true; // 結果表示への意図しない遷移を防ぐ
+        game.bonusStageActive = true;
+        game.bonusStageTimer = 180000; // 3分間 (180,000ms)
+
+        // プレイヤーのHPを全回復
+        game.player.hp = game.player.maxHp;
+        game.player.x = dimensions.width / 2;
+        game.player.y = dimensions.height / 2;
+        game.player.vx = 0;
+        game.player.vy = 0;
+        game.player.isMoving = false;
+
+        // 既存の武器の攻撃クールダウン・発射時刻をリセットして動くようにする
+        game.totalActiveWeapons.forEach((w) => {
+          w.lastFired = 0;
+        });
+
+        // 盤面上の敵・弾・ジェムを一度クリーンアップ
+        game.enemies = [];
+        game.projectiles = [];
+        game.gems = [];
+        game.particles = [];
+
+        // お供の位置をリスタート
+        game.companions.dog.x = game.player.x;
+        game.companions.dog.y = game.player.y;
+        game.companions.monkey.x = game.player.x;
+        game.companions.monkey.y = game.player.y;
+        game.companions.pheasant.x = game.player.x;
+        game.companions.pheasant.y = game.player.y;
+
+        game.spawnTimer = 0;
+        game.bossSpawned = true; // 通常ボスをバイパス
+
+        // ポーズを確実に解除
+        isPausedRef.current = false;
+
+        audio.playLevelUp();
+        audio.startBGM();
+      },
       applyUpgrade: (weaponId: WeaponId) => {
         // Redo and recalculate all active stats fully dynamically to prevent passive leakage or ghost stats on weapon replacement
         const p = stateRef.current.player;
@@ -614,7 +690,39 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
           p.damageMultiplier = 1.0 + mallet.level * 0.12;
         }
 
+        // お供3匹（犬、猿、キジ）が全て揃っていると「桃太郎覚醒状態」となる
+        const hasDog = totalWeapons.some((w) => w.id === WeaponId.SHIBA_INU);
+        const hasMonkey = totalWeapons.some((w) => w.id === WeaponId.MONKEY);
+        const hasPheasant = totalWeapons.some((w) => w.id === WeaponId.PHEASANT);
+        const isAwakened = hasDog && hasMonkey && hasPheasant;
+
+        if (isAwakened) {
+          p.speed *= 1.30; // 金色の神速（移動速度+30%）
+          p.damageMultiplier *= 1.50; // 覚醒・鬼神の力（全武器ダメージ+50%）
+        }
+
         // Quick audio confirmation
+        audio.playHeal();
+      },
+      addXp: (amount: number) => {
+        const game = stateRef.current;
+        const p = game.player;
+        if (p.level < 100) {
+          p.xp += amount;
+          spawnParticles(p.x, p.y - 30, "#22c55e", 0, `＋${amount} EXP!`, 15);
+          if (p.xp >= p.xpToNextLevel) {
+            triggerPlayerLevelUp(game);
+          }
+        } else {
+          p.xp = p.xpToNextLevel;
+        }
+      },
+      healPlayer: (percent: number) => {
+        const p = stateRef.current.player;
+        const heal = Math.floor(p.maxHp * (percent / 100));
+        p.hp = Math.min(p.maxHp, p.hp + heal);
+        spawnParticles(p.x, p.y, "#ec4899", 15);
+        spawnParticles(p.x, p.y - 20, "#ec4899", 0, "🍑 体力回復!", 15);
         audio.playHeal();
       },
       claimBonusReward: (coins: number, bonusItem?: { type: string; name: string; description: string }) => {
@@ -635,7 +743,7 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
             spawnParticles(p.x, p.y, "#22c55e", 20);
             spawnParticles(p.x, p.y - 30, "#22c55e", 0, "🍶 仙薬: お供大奮闘 経験値+50!", 15);
             audio.playLevelUp();
-            if (p.xp >= p.xpToNextLevel) {
+            if (p.level < 100 && p.xp >= p.xpToNextLevel) {
               triggerPlayerLevelUp(stateRef.current);
             }
           }
@@ -684,6 +792,18 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
     const handleSpawning = (gameState: typeof stateRef.current) => {
       gameState.spawnTimer++;
 
+      if (gameState.bonusStageActive) {
+        // Special Bonus Stage Spawning Rules (extremely rapid spawning of golden ghosts!)
+        const maxEnemies = 150;
+        const spawnRate = 10; // spawn every 1/6 second
+        const activeOni = gameState.enemies.length;
+        if (gameState.spawnTimer >= spawnRate && activeOni < maxEnemies) {
+          gameState.spawnTimer = 0;
+          spawnRandomEnemy(gameState);
+        }
+        return; // Skip normal stage difficulty scaling and bosses
+      }
+
       const seconds = Math.floor(gameState.gameTime / 1000);
       let maxEnemies = 100;
       let spawnRate = 45; // lower is faster (frames between spawns)
@@ -722,8 +842,8 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
         audio.playOniDeath(); // Audio alert cue
       }
 
-      // Final Boss Minute (5 minutes = 300s)
-      if (seconds >= 300 && !gameState.bossSpawned) {
+      // Final Boss Minute (Now 100s for testing)
+      if (seconds >= 100 && !gameState.bossSpawned) {
         gameState.bossSpawned = true;
         spawnBoss(gameState);
       }
@@ -750,12 +870,48 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
         return;
       }
 
+      if (gameState.bonusStageActive) {
+        // Special Golden Oni Spawning
+        const isLarge = Math.random() < 0.05; // 5% chance of large rare gold-oni
+
+        const finalHp = 1; // Dies in a single hit!
+        const speed = isLarge ? 0.8 + Math.random() * 0.3 : 1.2 + Math.random() * 0.6; // Swift normal golden ghost or heavy golden phantom
+        const damage = 0; // 0 damage for a completely safe wealth run
+        const radius = isLarge ? 32 : 16;
+        const color = isLarge ? "#fbbf24" : "#eab308"; // Golden slate colors
+        const hornCount = isLarge ? 3 : 1;
+        const scoreValue = isLarge ? 1000 : 100;
+        const type = isLarge ? EnemyType.GOLD_ONI_LARGE : EnemyType.GOLD_ONI;
+
+        gameState.enemies.push({
+          id: `oni_${Date.now()}_${Math.random()}`,
+          type,
+          x: spawnX,
+          y: spawnY,
+          vx: 0,
+          vy: 0,
+          hp: finalHp,
+          maxHp: finalHp,
+          speed: speed,
+          damage: damage,
+          radius,
+          color,
+          hornCount,
+          scoreValue,
+          xpValue: 0,
+          isBoss: false,
+          flashUntil: 0,
+          isGlowing: isLarge, // sparkly gold aura indicators
+        });
+        return;
+      }
+
       // Probability weights based on elapsed time (seconds)
       const r = Math.random();
       let type = EnemyType.RED_ONI;
-      let hp = 12; // Smoother base HP (was 15)
+      let hp = 15; // 敵を適度にタフにする (元12)
       let speed = 1.35;
-      let damage = 4; // Smoother base damage (was 5)
+      let damage = 6; // 敵の基礎攻撃力を引き上げ (元4)
       let radius = 15;
       let color = "#e11d48"; // Rose-red
       let xpValue = 2; // Doubled from 1
@@ -764,43 +920,43 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
 
       // Scale Stats of monsters every 2 minutes (120s steps)
       const stage = Math.floor(seconds / 120);
-      const statMultiplier = 1.0 + stage * 0.20; // Gentler stepped scaling (reduced from 0.45) as requested
+      const statMultiplier = 1.0 + stage * 0.35; // 段階的な難易度上昇を少し強めに再調整 (元0.20)
 
       if (seconds < 60) {
         // Only red and blue
         if (r < 0.3) {
           type = EnemyType.BLUE_ONI;
-          hp = 6; speed = 2.0; damage = 2; radius = 12; color = "#2563eb"; // Blue
+          hp = 8; speed = 2.0; damage = 4; radius = 12; color = "#2563eb"; // Blue
         }
       } else if (seconds < 120) {
         // Introduce armored Black Oni
         if (r < 0.40) {
           type = EnemyType.BLUE_ONI;
-          hp = 6; speed = 2.1; damage = 2; radius = 12; color = "#2563eb";
+          hp = 8; speed = 2.1; damage = 4; radius = 12; color = "#2563eb";
         } else if (r < 0.60) {
           type = EnemyType.BLACK_ONI;
-          hp = 24; speed = 0.8; damage = 6; radius = 20; color = "#374151"; hornCount = 2; xpValue = 3; scoreValue = 30; // Dark slate
+          hp = 30; speed = 0.8; damage = 10; radius = 20; color = "#374151"; hornCount = 2; xpValue = 3; scoreValue = 30; // Dark slate
         }
       } else if (seconds < 240) {
         // Introduce Tengu (flying high speed dashes)
         if (r < 0.25) {
           type = EnemyType.BLUE_ONI;
-          hp = 8; speed = 2.4; damage = 2; radius = 12; color = "#2563eb";
+          hp = 10; speed = 2.4; damage = 4; radius = 12; color = "#2563eb";
         } else if (r < 0.50) {
           type = EnemyType.BLACK_ONI;
-          hp = 32; speed = 0.8; damage = 8; radius = 20; color = "#374151"; hornCount = 2; xpValue = 3; scoreValue = 30;
+          hp = 40; speed = 0.8; damage = 12; radius = 20; color = "#374151"; hornCount = 2; xpValue = 3; scoreValue = 30;
         } else if (r < 0.70) {
           type = EnemyType.TENGU;
-          hp = 14; speed = 1.1; damage = 5; radius = 14; color = "#9333ea"; hornCount = 0; xpValue = 4; scoreValue = 50; // Purple Tengu
+          hp = 20; speed = 1.2; damage = 7; radius = 14; color = "#9333ea"; hornCount = 0; xpValue = 4; scoreValue = 50; // Purple Tengu
         }
       } else {
         // High density endgame
         if (r < 0.3) {
           type = EnemyType.BLACK_ONI;
-          hp = 45; speed = 0.9; damage = 10; radius = 22; color = "#1f2937"; hornCount = 2; xpValue = 4; scoreValue = 50;
+          hp = 55; speed = 0.9; damage = 15; radius = 22; color = "#1f2937"; hornCount = 2; xpValue = 4; scoreValue = 50;
         } else if (r < 0.6) {
           type = EnemyType.TENGU;
-          hp = 18; speed = 1.4; damage = 6; radius = 15; color = "#9333ea"; hornCount = 0; xpValue = 4; scoreValue = 50;
+          hp = 26; speed = 1.4; damage = 9; radius = 15; color = "#9333ea"; hornCount = 0; xpValue = 4; scoreValue = 50;
         }
       }
 
@@ -929,6 +1085,30 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
           // Increment game time
           game.gameTime += 1000 / 60;
 
+          // Handle Bonus Stage timer subtraction
+          if (game.bonusStageActive) {
+            game.bonusStageTimer -= 1000 / 60;
+            if (game.bonusStageTimer <= 0) {
+              game.bonusStageTimer = 0;
+              isPausedRef.current = true;
+              audio.stopBGM();
+              audio.playVictory();
+              onStateChange(GameState.VICTORY);
+
+              const mins = Math.floor(game.gameTime / 60000);
+              const secs = Math.floor((game.gameTime % 60000) / 1000);
+              const timeStr = `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
+
+              onGameOver({
+                kills: game.player.kills,
+                coins: game.player.coins,
+                time: timeStr,
+                isVictory: true,
+                level: game.player.level,
+              });
+            }
+          }
+
           // 1. Update Player position based on inputs
           updatePlayerVelocity(game);
 
@@ -954,9 +1134,16 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
           handleSpawning(game);
 
           // Dispatch real-time statistics updates to parent HUD
-          const mins = Math.floor(game.gameTime / 60000);
-          const secs = Math.floor((game.gameTime % 60000) / 1000);
-          const timeStr = `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
+          let timeStr = "";
+          if (game.bonusStageActive) {
+            const bMins = Math.floor(game.bonusStageTimer / 60000);
+            const bSecs = Math.floor((game.bonusStageTimer % 60000) / 1000);
+            timeStr = `特別! ${bMins.toString().padStart(2, "0")}:${bSecs.toString().padStart(2, "0")}`;
+          } else {
+            const mins = Math.floor(game.gameTime / 60000);
+            const secs = Math.floor((game.gameTime % 60000) / 1000);
+            timeStr = `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
+          }
 
           onStatsUpdate({
             hp: game.player.hp,
@@ -1102,6 +1289,9 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
         }
 
         // Standard timing fire check
+        if (weapon.lastFired > now) {
+          weapon.lastFired = 0;
+        }
         if (now - weapon.lastFired >= weapon.cooldown) {
           weapon.lastFired = now;
           fireWeapon(weapon, game);
@@ -1573,7 +1763,12 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
       // Check luck mallet for critical strike hit chance
       const mallet = game.totalActiveWeapons.find((w) => w.id === WeaponId.UCHIDE_MALLET);
       const isCrit = mallet && Math.random() < (0.1 + mallet.level * 0.05);
-      const finalDmg = isCrit ? Math.floor(damageAmount * 2.0) : damageAmount;
+      let finalDmg = isCrit ? Math.floor(damageAmount * 2.0) : damageAmount;
+
+      // 覚醒桃太郎状態ならすべての鬼を一撃で倒す
+      if (isAwakened) {
+        finalDmg = Math.max(finalDmg, oni.hp);
+      }
 
       if (source === "bite") {
         oni.killedByDog = true;
@@ -1626,6 +1821,9 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
       }
 
       // Apply damage
+      if (!game.bonusStageActive) {
+        game.hasTakenDamage = true;
+      }
       p.hp = Math.max(0, p.hp - oni.damage);
       p.iFrames = 45; // 0.75 second invincibility frames
       audio.playPlayerHurt();
@@ -1658,13 +1856,19 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
         if (dist < p.radius + 12) {
           if (gem.type === "xp") {
             // Give XP
-            p.xp += gem.value;
-            audio.playCoin();
-            spawnParticles(gem.x, gem.y, "#22c55e", 4);
+            if (p.level < 100) {
+              p.xp += gem.value;
+              audio.playCoin();
+              spawnParticles(gem.x, gem.y, "#22c55e", 4);
 
-            // Level up checks
-            if (p.xp >= p.xpToNextLevel) {
-              triggerPlayerLevelUp(game);
+              // Level up checks
+              if (p.xp >= p.xpToNextLevel) {
+                triggerPlayerLevelUp(game);
+              }
+            } else {
+              p.xp = p.xpToNextLevel;
+              audio.playCoin();
+              spawnParticles(gem.x, gem.y, "#ca8a04", 4);
             }
           } else if (gem.type === "coin") {
             // Give Gold
@@ -1693,10 +1897,21 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
     };
 
     const triggerPlayerLevelUp = (game: typeof stateRef.current) => {
+      if (game.bonusStageActive) {
+        return; // ボーナスステージではレベルが上がらない
+      }
       const p = game.player;
+      if (p.level >= 100) {
+        p.xp = p.xpToNextLevel;
+        return;
+      }
       p.xp -= p.xpToNextLevel;
       p.level += 1;
       p.xpToNextLevel = Math.floor(p.xpToNextLevel * 1.35) + 6;
+
+      if (p.level >= 100) {
+        p.xp = p.xpToNextLevel;
+      }
 
       audio.playLevelUp();
       spawnParticles(p.x, p.y - 25, "#eab308", 12);
@@ -1729,6 +1944,42 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
 
       const isMagn = !!oni.killedByDog;
 
+      // Special Bonus Stage Drop Override
+      if (game.bonusStageActive) {
+        if (oni.type === EnemyType.GOLD_ONI_LARGE) {
+          // Large Gold Oni drops a motherlode of gold Koban coins (Jackpot!)
+          const counts = 6 + Math.floor(Math.random() * 5); // 6 to 10 golden coin gems
+          for (let i = 0; i < counts; i++) {
+            game.gems.push({
+              id: `gem_bonus_large_${Date.now()}_${Math.random()}_${i}`,
+              x: oni.x + (Math.random() - 0.5) * 60,
+              y: oni.y + (Math.random() - 0.5) * 60,
+              value: 10, // premium gold value
+              color: "#f59e0b", // deep warm precious amber gold
+              type: "coin",
+              magnetized: true, // auto magnet pull for extra joy!
+            });
+          }
+          // Massive celebratory sparks!
+          spawnParticles(oni.x, oni.y, "#fbbf24", 20);
+          spawnParticles(oni.x, oni.y - 15, "#fbbf24", 0, "👑 伝説の千両鬼！大吉兆！ 👑", 16);
+          audio.playVictory();
+        } else {
+          // Normal Golden Oni drops 1 gold coin
+          game.gems.push({
+            id: `gem_bonus_${Date.now()}_${Math.random()}`,
+            x: oni.x,
+            y: oni.y,
+            value: 1,
+            color: "#fbbf24",
+            type: "coin",
+            magnetized: isMagn,
+          });
+          spawnParticles(oni.x, oni.y, "#fbbf24", 3);
+        }
+        return; // Bypass normal item drop checks
+      }
+
       // Spawning Koban (Coins) or Kibi Dango (XP Gems)
       const kobandropChance = oni.type === EnemyType.BLACK_ONI ? 0.35 : 0.08;
       const mallet = game.totalActiveWeapons.find((w) => w.id === WeaponId.UCHIDE_MALLET);
@@ -1760,9 +2011,9 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
 
       // Special Glowing Oni chests drops OR Boss Ura drops
       if (oni.isGlowing && !oni.isBoss) {
-        // glowing enemies drop treasure chests with a 50% probability
-        if (Math.random() < 0.50) {
-          onOpenChest(Math.floor(Math.random() * 20) + 15);
+        // glowing enemies drop treasure chests with a 4% probability (less than 5%)
+        if (Math.random() < 0.04) {
+          onOpenChest(0);
           audio.playVictory();
         }
       }
@@ -1788,8 +2039,8 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
             magnetized: isMagn,
           });
         }
-      } else if (Math.random() < 0.035) {
-        // Random normal health peach drop
+      } else if (!game.bonusStageActive && Math.random() < 0.003) {
+        // Random normal health peach drop (Significantly reduced probability from 0.035 to 0.003)
         game.gems.push({
           id: `peach_${Date.now()}`,
           x: oni.x,
@@ -1831,8 +2082,8 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
         const bossAlive = game.enemies.some((oni) => oni.id === "ura_boss_final");
         const seconds = Math.floor(game.gameTime / 1000);
 
-        // Victory Condition: Survive 5:00 and defeat Boss Ura, or defeat him anytime after 5:00 mark
-        if (seconds >= 300 && game.bossSpawned && !bossAlive) {
+        // Victory Condition: Survive 2:00 (120s) or defeat Chief Ura
+        if ((seconds >= 120 || (game.bossSpawned && !bossAlive)) && !game.bonusStageActive) {
           audio.stopBGM();
           audio.playVictory();
           isPausedRef.current = true;
@@ -1963,19 +2214,48 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
       // Flip character sprite depending on facing angle
       const flipLeft = Math.cos(p.facingAngle) < 0;
 
-      // Render pixelated body of Momotaro
-      drawPixelMask(ctx, px, py, SPRITE_MOMOTARO, PALETTE_MOMOTARO, 38, flipLeft);
+      // Check if we are in Awakened state (all 3 companions owned)
+      const totalWeapons = stateRef.current.totalActiveWeapons;
+      const hasDog = totalWeapons.some((w) => w.id === WeaponId.SHIBA_INU);
+      const hasMonkey = totalWeapons.some((w) => w.id === WeaponId.MONKEY);
+      const hasPheasant = totalWeapons.some((w) => w.id === WeaponId.PHEASANT);
+      const isAwakened = hasDog && hasMonkey && hasPheasant;
+
+      if (isAwakened) {
+        // Render shimmering gold aura around Momotaro
+        ctx.save();
+        ctx.shadowColor = "#f59e0b";
+        ctx.shadowBlur = 20;
+        ctx.fillStyle = "rgba(251, 191, 36, 0.22)";
+        ctx.beginPath();
+        ctx.arc(px, py, 24, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // Radiating pulse ring
+        const pulse = Math.abs(Math.sin(Date.now() / 200)) * 7;
+        ctx.strokeStyle = "rgba(245, 158, 11, 0.7)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(px, py, 20 + pulse, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Render pixelated body of Momotaro (use golden palette if awakened)
+      const activePalette = isAwakened ? PALETTE_MOMOTARO_AWAKEN : PALETTE_MOMOTARO;
+      drawPixelMask(ctx, px, py, SPRITE_MOMOTARO, activePalette, 38, flipLeft);
 
       // Draw stylized pixel sword blade extended outwards
       ctx.save();
       ctx.translate(px, py);
       ctx.rotate(p.facingAngle);
       
-      ctx.fillStyle = "#ffffff"; // steel blade
+      // Upgrade blade colors for Gold Momotaro
+      ctx.fillStyle = isAwakened ? "#fef08a" : "#ffffff"; // gold blade or steel blade
       ctx.fillRect(8, 4, 14, 3);
-      ctx.fillStyle = "#fbbf24"; // golden guard
+      ctx.fillStyle = isAwakened ? "#ca8a04" : "#fbbf24"; // deep gold or golden guard
       ctx.fillRect(6, 3, 2, 5);
-      ctx.fillStyle = "#ef4444"; // red wrap
+      ctx.fillStyle = isAwakened ? "#ef4444" : "#ef4444"; // red wrap
       ctx.fillRect(4, 4, 2, 3);
 
       ctx.restore();
@@ -2034,6 +2314,9 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
         } else if (oni.type === EnemyType.BOSS_URA) {
           sprite = SPRITE_BOSS_URA;
           palette = PALETTE_BOSS_URA;
+        } else if (oni.type === EnemyType.GOLD_ONI || oni.type === EnemyType.GOLD_ONI_LARGE) {
+          sprite = SPRITE_RED_ONI;
+          palette = PALETTE_GOLD_ONI;
         }
 
         // Draw deep demonic energy halo around Boss Ura
@@ -2104,6 +2387,19 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
           ctx.fillStyle = "#fecdd3";
           ctx.textAlign = "center";
           ctx.fillText("温羅 (URA)", oni.x, barY - 4);
+        }
+
+        // Draw Golden Oni info tags separately
+        if (oni.type === EnemyType.GOLD_ONI) {
+          ctx.font = "bold 9px sans-serif";
+          ctx.fillStyle = "#fef08a";
+          ctx.textAlign = "center";
+          ctx.fillText("こがね鬼", oni.x, oni.y - oni.radius - 8);
+        } else if (oni.type === EnemyType.GOLD_ONI_LARGE) {
+          ctx.font = "bold 11px sans-serif";
+          ctx.fillStyle = "#fbbf24";
+          ctx.textAlign = "center";
+          ctx.fillText("✨千両大鬼✨", oni.x, oni.y - oni.radius - 12);
         }
 
         ctx.restore();

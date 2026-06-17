@@ -8,6 +8,7 @@ export enum GameState {
   PLAYING = "PLAYING",
   UPGRADE = "UPGRADE",
   CHEST = "CHEST",
+  BONUS = "BONUS",
   GAME_OVER = "GAME_OVER",
   VICTORY = "VICTORY"
 }
@@ -74,7 +75,9 @@ export enum EnemyType {
   BLUE_ONI = "BLUE_ONI",   // Fast, low HP
   BLACK_ONI = "BLACK_ONI", // Slow, tanky
   TENGU = "TENGU",         // Strategic distance, dashes in
-  BOSS_URA = "BOSS_URA"    // Huge boss
+  BOSS_URA = "BOSS_URA",   // Huge boss
+  GOLD_ONI = "GOLD_ONI",
+  GOLD_ONI_LARGE = "GOLD_ONI_LARGE"
 }
 
 export interface Enemy {

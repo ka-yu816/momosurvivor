@@ -5,15 +5,23 @@
 
 import React, { useState } from "react";
 import { UpgradeOption, WeaponId, WeaponState } from "../types";
-import { Sparkles, ArrowLeftRight, Check, X, ShieldAlert } from "lucide-react";
+import { Sparkles, ArrowLeftRight, Check, X, ShieldAlert, RefreshCw } from "lucide-react";
 
 interface UpgradeScreenProps {
   options: UpgradeOption[];
   activeWeapons: WeaponState[];
   onSelectUpgrade: (option: UpgradeOption, replaceWeaponId?: WeaponId) => void;
+  kibiDangoStock: number;
+  onReroll: () => void;
 }
 
-export default function UpgradeScreen({ options, activeWeapons, onSelectUpgrade }: UpgradeScreenProps) {
+export default function UpgradeScreen({
+  options,
+  activeWeapons,
+  onSelectUpgrade,
+  kibiDangoStock,
+  onReroll,
+}: UpgradeScreenProps) {
   // Sub-stage for weapon replacement/swapping choice
   const [swappingTarget, setSwappingTarget] = useState<UpgradeOption | null>(null);
   // Whether to show slot vs swap choice helper (when slots < 6)
@@ -86,7 +94,7 @@ export default function UpgradeScreen({ options, activeWeapons, onSelectUpgrade 
     return (
       <div
         id="upgrade_modal_swap"
-        className="absolute inset-0 bg-black/90 backdrop-blur-md flex flex-col justify-center items-center z-50 p-4 sm:p-8 rounded-2xl select-none"
+        className="absolute inset-0 bg-black/90 backdrop-blur-md flex flex-col justify-center items-center z-50 p-4 sm:p-8 rounded-2xl select-none animate-fade-in"
       >
         <div className="text-center space-y-2 mb-6 max-w-xl animate-fade-in">
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#d4af37]/10 text-[#d4af37] font-mono text-[10px] sm:text-xs border border-[#d4af37]/20 tracking-[0.2em] uppercase font-bold">
@@ -94,101 +102,47 @@ export default function UpgradeScreen({ options, activeWeapons, onSelectUpgrade 
             装備の持ち替え・構成選択
           </span>
           <h2 className="text-xl sm:text-2xl font-serif text-[#d4af37] tracking-wide font-bold">
-            {showSlotChoice ? "獲得方法の選択" : "どの装備と持ち替えますか？"}
+            {showSlotChoice ? "獲得方法の選択" : "どの装備と持ち替めますか？"}
           </h2>
-          <p className="text-[10px] sm:text-xs uppercase tracking-widest text-[#888] font-sans">
-            {showSlotChoice 
-              ? "空きスロットにそのまま追加するか、既存の装備と入れ替えてください"
-              : "現在装備している術から、新しい術に上書きするものを選択してください"}
+          <p className="text-[10px] sm:text-xs uppercase tracking-widest text-[#888] font-sans leading-relaxed">
+            すでに術スロット(最大6)が全て埋まっております。新しき術「{swappingTarget.jpName}」を修得するため、いずれかの既存の術を持ち替えて外す必要があります。
           </p>
         </div>
 
-        {/* Dual Panel Layout for Weapon Replacement */}
-        <div className="flex flex-col lg:flex-row gap-6 items-center justify-center w-full max-w-3xl px-2">
-          
-          {/* New Weapon Preview */}
-          <div className="flex flex-col items-center bg-[#181212] border border-red-950/40 p-6 rounded-lg text-center w-64 max-w-sm shadow-xl shrink-0">
-            <span className="text-[10px] font-sans font-bold tracking-widest text-[#ef4444] px-2 py-0.5 bg-red-950/20 border border-red-900/30 rounded mb-3">
-              新規獲得
-            </span>
-            <div className="w-14 h-14 bg-[#111] border border-red-950/50 flex items-center justify-center p-3 mb-3">
-              {getIcon(swappingTarget.iconType)}
-            </div>
-            <h3 className="text-lg font-serif font-bold text-white mb-0.5">{swappingTarget.jpName}</h3>
-            <p className="text-[10px] text-[#8a8a8a] font-mono tracking-widest uppercase mb-4">{swappingTarget.name}</p>
-            <p className="text-xs text-[#aaa] leading-relaxed italic border-t border-[#2a1a1a] pt-3 px-1">
-              {swappingTarget.description}
-            </p>
-          </div>
+        {/* List of current Active inventory of user to choose to swap out */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5 w-full max-w-2xl px-4 justify-center">
+          {activeWeapons.map((weapon) => {
+            return (
+              <button
+                key={weapon.id}
+                onClick={() => onSelectUpgrade(swappingTarget, weapon.id)}
+                className="flex flex-col items-center bg-[#181818]/90 hover:bg-red-950/20 hover:border-red-500/60 transition-all border border-[#2d2d2d] py-5 px-3 rounded-lg text-center transform hover:scale-[1.03] active:scale-[0.98] cursor-pointer group relative overflow-hidden"
+              >
+                {/* Delete cross hover glow indicator */}
+                <div className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition-opacity p-1 text-red-500">
+                  <X className="w-3 h-3" />
+                </div>
 
-          {/* Action Choice Phase (Only if player has < 6 weapons and has empty slot) */}
-          {showSlotChoice ? (
-            <div className="flex flex-col gap-4 w-full sm:w-80 justify-center">
-              <button
-                onClick={() => onSelectUpgrade(swappingTarget)}
-                className="flex items-center justify-between bg-gradient-to-r from-[#173e20] to-[#142f1b] hover:from-[#22572e] hover:to-[#1a3c23] border border-green-800/60 hover:border-green-500 p-4 rounded text-left transition-all duration-200 shadow-md group cursor-pointer"
-              >
-                <div>
-                  <h4 className="text-sm font-bold text-green-300">空きスロットに追加する</h4>
-                  <p className="text-[11px] text-[#aaa] mt-1 font-sans leading-relaxed">
-                    現在の装備枠（現在 {activeWeapons.length}/6）の空きスロットにこの術をそのまま追加します。
-                  </p>
+                <div className="w-11 h-11 flex items-center justify-center bg-black/40 border border-[#333] mb-3 group-hover:border-red-500/40 text-2xl">
+                  {getIconFromId(weapon.id)}
                 </div>
-                <Check className="w-5 h-5 text-green-400 font-bold ml-2 shrink-0 group-hover:scale-110 transition-transform" />
-              </button>
- 
-              <button
-                onClick={() => setShowSlotChoice(false)}
-                className="flex items-center justify-between bg-[#1b1b1b] hover:bg-[#252525] border border-[#333] hover:border-[#8a8a8a] p-4 rounded text-left transition-all duration-200 shadow-md group cursor-pointer"
-              >
-                <div>
-                  <h4 className="text-sm font-bold text-[#e0e0e0]">既存の装備と入れ替える</h4>
-                  <p className="text-[11px] text-[#8a8a8a] mt-1 font-sans leading-relaxed">
-                    現在装備している術から1つを選択し、新しい術に上書きして入れ替えます。
-                  </p>
+                <h4 className="text-xs font-serif font-black text-rose-100">{weapon.jpName}</h4>
+                <p className="text-[8px] font-mono font-medium text-slate-500 mt-0.5 uppercase tracking-wider">
+                  Level {weapon.level}
+                </p>
+
+                <div className="mt-2.5 text-[8.5px] text-red-400 font-mono font-bold uppercase tracking-widest bg-red-900/10 px-2 py-0.5 rounded border border-red-950 opacity-0 group-hover:opacity-100 transition-all">
+                  捨てる
                 </div>
-                <ArrowLeftRight className="w-5 h-5 text-[#8a8a8a] ml-2 shrink-0 group-hover:scale-110 transition-transform" />
               </button>
-            </div>
-          ) : (
-            /* Active Inventory Selection Grid for Swap */
-            <div className="flex flex-col gap-3 w-full">
-              <div className="text-[11px] text-[#ef4444] font-semibold tracking-wider mb-1 flex items-center gap-1.5 justify-center lg:justify-start">
-                <ShieldAlert className="w-4 h-4 text-[#ef4444]" />
-                上書きする既存スロットの術を選択してください：
-              </div>
-              <div className="grid grid-cols-2 gap-3 max-h-[220px] overflow-y-auto pr-1">
-                {activeWeapons.map((w) => (
-                  <button
-                    key={w.id}
-                    onClick={() => onSelectUpgrade(swappingTarget, w.id)}
-                    className="flex items-center gap-3 bg-[#131313] hover:bg-red-950/20 border border-[#262626] hover:border-[#ef4444] p-3 text-left transition-all duration-200 cursor-pointer rounded shadow group"
-                  >
-                    <div className="w-10 h-10 bg-[#0c0c0c] border border-[#1e1e1e] flex items-center justify-center text-xl shrink-0 group-hover:scale-105 transition-transform">
-                      {getIconFromId(w.id)}
-                    </div>
-                    <div>
-                      <h4 className="text-xs font-bold text-white group-hover:text-[#ef4444] transition-colors line-clamp-1">
-                        {w.jpName}
-                      </h4>
-                      <p className="text-[9px] text-[#777] font-sans italic">
-                        Lv.{w.level} ({w.name})
-                      </p>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+            );
+          })}
         </div>
 
-        {/* Back / Close button */}
+        {/* Back and abort button */}
         <button
-          onClick={() => {
-            setSwappingTarget(null);
-            setShowSlotChoice(false);
-          }}
-          className="mt-8 px-5 py-2 hover:bg-[#1a1a1a] border border-[#2d2d2d] hover:border-[#ef4444]/40 text-xs text-[#8a8a8a] hover:text-[#ef4444] tracking-wider transition-all duration-300 rounded flex items-center gap-1.5 cursor-pointer leading-none"
+          onClick={() => setSwappingTarget(null)}
+          className="mt-8 text-xs font-mono font-bold tracking-widest text-[#8a8a8a] border border-[#222] bg-[#0c0c0c] hover:bg-neutral-900 px-6 py-2.5 rounded transition-all cursor-pointer hover:text-white uppercase flex items-center gap-1.5"
         >
           <X className="w-3.5 h-3.5" />
           選択肢へ戻る
@@ -207,7 +161,7 @@ export default function UpgradeScreen({ options, activeWeapons, onSelectUpgrade 
           <Sparkles className="w-3.5 h-3.5 text-[#d4af37] animate-pulse" />
           吉備団子の恵み（神秘の祝福）
         </span>
-        <h2 className="text-2xl sm:text-3xl font-serif text-[#d4af37] tracking-wide font-bold">
+        <h2 className="text-2xl sm:text-3xl font-serif text-[#d4af37] tracking-wide font-bold animate-fade-in">
           秘術・更なる守護の選択
         </h2>
         <p className="text-[10px] sm:text-xs tracking-wider text-[#666] font-medium font-sans">
@@ -282,7 +236,45 @@ export default function UpgradeScreen({ options, activeWeapons, onSelectUpgrade 
         })}
       </div>
 
-      <div className="mt-8 text-[11px] text-[#555] font-serif tracking-widest">
+      {/* 秘伝の吉備団子再抽選スロット */}
+      <div className="mt-8 flex flex-col items-center gap-3 bg-[#111]/90 border border-[#222] rounded-xl px-6 py-4 max-w-sm w-full animate-fade-in shadow-inner">
+        <div className="flex items-center gap-2.5">
+          <span className="text-xs text-[#a0a0a0] font-bold tracking-wider font-sans">きび団子ストック（再抽選用）:</span>
+          <div className="flex items-center gap-1.5">
+            {[1, 2, 3].map((idx) => {
+              const active = kibiDangoStock >= idx;
+              return (
+                <div
+                  key={idx}
+                  className={`w-6 h-6 rounded-full flex items-center justify-center text-xs transition-all duration-300 shadow ${
+                    active 
+                      ? "bg-amber-500 border border-amber-400 scale-110 animate-pulse text-black" 
+                      : "bg-[#181818] border border-[#2d2d2d] text-[#444]"
+                  }`}
+                  title={active ? "きび団子を所持しています" : "空スロット"}
+                >
+                  {active ? "🍡" : "×"}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <button
+          onClick={onReroll}
+          disabled={kibiDangoStock <= 0}
+          className={`flex items-center gap-2 px-5 py-2.5 rounded font-sans font-bold text-[11px] tracking-wider transition-all uppercase cursor-pointer w-full justify-center ${
+            kibiDangoStock > 0
+              ? "bg-gradient-to-r from-amber-600 to-yellow-500 hover:from-amber-500 hover:to-yellow-400 text-black shadow-[0_0_15px_rgba(245,158,11,0.35)] hover:scale-[1.02] active:scale-[0.98]"
+              : "bg-[#161616] border border-[#2d2d2d] text-[#555] cursor-not-allowed"
+          }`}
+        >
+          <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${kibiDangoStock > 0 ? "animate-spin" : ""}`} />
+          きび団子を消費して再抽選する ({kibiDangoStock}/3)
+        </button>
+      </div>
+
+      <div className="mt-4 text-[10px] text-[#555] font-serif tracking-widest uppercase">
         — どれ一つ無駄な術なし お好みの業を選びなされ —
       </div>
     </div>
