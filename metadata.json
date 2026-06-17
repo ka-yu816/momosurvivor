@@ -1,0 +1,6 @@
+{
+  "name": "桃太郎サバイバー",
+  "description": "桃太郎となって襲いかかる無数の鬼たちを撃退する、和風爽快サバイバルアクションゲーム！犬・猿・雉をお供にし、きびだんごの力でパワーアップして鬼ヶ島を征服しよう！",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
